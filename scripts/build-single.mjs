@@ -34,7 +34,7 @@ const bundled = await build({
   legalComments: 'inline'
 });
 const js = bundled.outputFiles[0].text;
-if (!js || /\\bimport\\s/.test(js)) throw new Error('Frontend bundle was not fully bundled.');
+if (!js || /\bimport\s/.test(js)) throw new Error('Frontend bundle was not fully bundled.');
 
 let html = homePage('en', {})
   .replace('<link rel="stylesheet" href="/style.css">', `<style>\n${css}\n</style>`)
@@ -45,5 +45,6 @@ let html = homePage('en', {})
 // Inline the remaining literal references in the initial document (icons,
 // touch icons, and metadata). Runtime-created images use __OK_ASSETS__ above.
 html = html.replace(/\/assets\/([A-Za-z0-9._-]+)/g, (match, name) => assetMap[name] || match);
+if (!html.includes('__OPENKRILLION_RUNTIME_CONFIG__') || !html.includes('window.__OK_ASSETS__=') || !html.includes('<style>') || /(?:src|href)=["']\/(?:app\.mjs|style\.css|assets\/)/.test(html)) throw new Error('Generated page is not self-contained.');
 await writeFile('public/index.html', html);
 console.log(`Generated public/index.html (${Buffer.byteLength(html)} bytes, ${Object.keys(assetMap).length} embedded assets).`);
