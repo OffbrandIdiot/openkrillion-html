@@ -19,7 +19,7 @@ npm run db:local
 npm run dev
 ```
 
-Open `http://localhost:3051`. Wrangler runs a local Worker, SQLite-backed D1, and local R2 emulation. Their data stays in the ignored `.wrangler/` folder. The zero database identifier in `wrangler.jsonc` is deliberately a placeholder; local development works with it.
+Open `http://localhost:3051`. `npm run build` also generates `public/index.html` as a single self-contained frontend file: its CSS, JavaScript modules, SVG/PNG artwork, and font are embedded. The game still uses the Cloudflare Worker API for server-owned timing, answer validation, and saved daily runs; the HTML file is not a replacement for that backend. Wrangler runs a local Worker, SQLite-backed D1, and local R2 emulation. Their data stays in the ignored `.wrangler/` folder. The zero database identifier in `wrangler.jsonc` is deliberately a placeholder; local development works with it.
 
 The included independent sample bank is small and visibly labeled. Production can synchronize the current reference day's publicly exposed prompts and prepared answer tiers; these snapshots and production player records are **not** distributed with this repository. No player answers are sent to the reference service. If the reference is unavailable for a new day, a labeled sample bank keeps the game playable. This dependency can be disabled with `REFERENCE_SYNC=false`.
 
