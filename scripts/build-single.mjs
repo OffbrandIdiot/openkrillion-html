@@ -34,6 +34,7 @@ const bundled = await build({
   legalComments: 'inline'
 });
 const js = bundled.outputFiles[0].text;
+if (!js || /\\bimport\\s/.test(js)) throw new Error('Frontend bundle was not fully bundled.');
 
 let html = homePage('en', {})
   .replace('<link rel="stylesheet" href="/style.css">', `<style>\n${css}\n</style>`)
