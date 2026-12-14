@@ -167,7 +167,15 @@ export default {
       if (!['GET','HEAD'].includes(request.method)) return headers(fail('Method not allowed.',405));
       const docs = documents();
       if (docs[url.pathname]) return headers(new Response(request.method==='HEAD'?null:docs[url.pathname],{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache'}}));
-      if (url.pathname === '/') return headers(new Response(request.method==='HEAD'?null:homePage(url.searchParams.get('lang') === 'zh' ? 'zh':'en',env),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}}));
+      if (url.pathname === '/') {
+        const lang = url.searchParams.get('lang') === 'zh' ? 'zh' : 'en';
+        const page = await env.ASSETS.fetch(new Request(new URL('/index.html', url), { method: request.method, headers: request.headers }));
+        if (!page.ok) return headers(new Response(request.method === 'HEAD' ? null : homePage(lang, env), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } }));
+        if (request.method === 'HEAD') return headers(new Response(null, { status: page.status, headers: page.headers }));
+        const runtime = JSON.stringify({ plausible: SITE.analytics.plausible, ga4: env.GA4_ID || '', clarity: env.CLARITY_ID || '', origin: SITE.origin, local: env.LOCAL_DEVELOPMENT === 'true', lang });
+        const html = (await page.text()).replace('<html lang="en">', '<html lang="' + lang + '">').replace('__OPENKRILLION_RUNTIME_CONFIG__', runtime);
+        return headers(new Response(html, { status: page.status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } }));
+      }
       if (['/privacy','/about'].includes(url.pathname)) return headers(new Response(request.method==='HEAD'?null:infoPage(url.pathname),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300'}}));
       if (url.pathname === '/robots.txt') return headers(new Response('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://openkrillion.com/sitemap.xml\n',{headers:{'Content-Type':'text/plain; charset=utf-8'}}));
       if (url.pathname === '/sitemap.xml') return headers(new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/about','/privacy'].map(p=>`<url><loc>${SITE.origin}${p}</loc></url>`).join('')+'</urlset>',{headers:{'Content-Type':'application/xml; charset=utf-8'}}));
