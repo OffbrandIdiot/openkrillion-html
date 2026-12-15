@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import worker, { validateReference } from '../src/worker.mjs';
+import worker, { validateReference, validatePopularity } from '../src/worker.mjs';
 import { DEMO } from '../src/demo.mjs';
 import { SITE } from '../src/config.mjs';
 import { documents, aiLinks } from '../src/docs.mjs';
@@ -46,6 +46,21 @@ test('reference import validates date, question identity and tier whitelist',()=
   assert.equal(validateReference(today,reveal,date).prompts.length,7);
   assert.throws(()=>validateReference(today,{...reveal,date:'2026-10-18'},date));
   reveal.prompts[0].text='Different question';assert.throws(()=>validateReference(today,reveal,date));
+});
+test('live popularity import validates the date and estimates rarity tiers from submission share',()=>{
+  const date='2026-12-15';
+  const today={date,dayNumber:153,prompts:DEMO.prompts.map(({id,text})=>({id,text}))};
+  const counts={Obvious:10000,Common:100,Rare:10,Unusual:1};
+  const popularity={date,asOf:'2026-12-15T05:01:00.000Z',prompts:Object.fromEntries(today.prompts.map(p=>[p.id,counts]))};
+  const puzzle=validatePopularity(today,popularity,date);
+  assert.equal(puzzle.dayNumber,153);
+  assert.equal(puzzle.estimatedScores,true);
+  assert.equal(puzzle.popularityAsOf,popularity.asOf);
+  assert.deepEqual(puzzle.prompts[0].answers.map(a=>a.tier),['plankton','schooler','rare','deepcut']);
+  assert.ok(puzzle.prompts[0].answers.every(a=>Number.isInteger(a.score)&&a.score>0));
+  assert.throws(()=>validatePopularity(today,{...popularity,date:'2026-12-14'},date));
+  const missing={...popularity,prompts:{...popularity.prompts}};delete missing.prompts.p1;
+  assert.throws(()=>validatePopularity(today,missing,date));
 });
 test('seven rounds are scored on server; retries cannot duplicate points; other browsers cannot read the run',async()=>{
   const s=service();let{body:game}=await s.call('/api/start',{});const id=game.runId;
