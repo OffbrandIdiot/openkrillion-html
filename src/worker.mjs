@@ -299,7 +299,7 @@ export default {
         const runtime = JSON.stringify({ plausible: SITE.analytics.plausible, ga4: env.GA4_ID || '', clarity: env.CLARITY_ID || '', origin: SITE.origin, local: env.LOCAL_DEVELOPMENT === 'true', lang });
         const html = (await page.text())
           .replace('<html lang="en">', '<html lang="' + lang + '">')
-          .replace(/(<script id="runtime-config" type="application\\/json">)[\\s\\S]*?(<\\/script>)/, (_, open, close) => open + runtime + close);
+          .replace(/(<script id="runtime-config" type="application\/json">)[\s\S]*?(<\/script>)/, (_, open, close) => open + runtime + close);
         return headers(new Response(html, { status: page.status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } }));
       }
       if (['/privacy','/about'].includes(url.pathname)) return headers(new Response(request.method==='HEAD'?null:infoPage(url.pathname),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300'}}));
