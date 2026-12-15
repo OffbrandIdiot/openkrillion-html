@@ -39,14 +39,14 @@ if (!js || /\bimport\s/.test(js)) throw new Error('Frontend bundle was not fully
 let html = homePage('en', {})
   .replace('<link rel="stylesheet" href="/style.css">', `<style>\n${css}\n</style>`)
   .replace(/<link rel="preload" href="\/assets\/vt323-latin-400-normal\.woff2"[^>]*>/, '')
-  .replace(/<script type="module" src="\/app\.mjs"><\/script>/, `<script>window.__OK_ASSETS__=${JSON.stringify(assetMap)};</script><script type="module">\n${js}\n</script>`)
+  .replace(/<script type="module" src="\/app\.mjs"><\/script>/, `<script>window.__OK_ASSETS__=${JSON.stringify(assetMap)};</script><script type="module">\n${js}\n</script>`);
   // Keep the valid default runtime JSON emitted by homePage(). The Worker
   // replaces its contents at request time with deployment-specific settings.
 
 // Inline the remaining literal references in the initial document (icons,
 // touch icons, and metadata). Runtime-created images use __OK_ASSETS__ above.
 html = html.replace(/\/assets\/([A-Za-z0-9._-]+)/g, (match, name) => assetMap[name] || match);
-const runtimeMatch = html.match(/<script id="runtime-config" type="application\\/json">([\\s\\S]*?)<\\/script>/);
+const runtimeMatch = html.match(/<script id="runtime-config" type="application\/json">([\s\S]*?)<\/script>/);
 if (!runtimeMatch) throw new Error('Generated page is missing runtime configuration.');
 try { JSON.parse(runtimeMatch[1]); } catch { throw new Error('Generated page has invalid runtime configuration JSON.'); }
 if (html.includes('__OPENKRILLION_RUNTIME_CONFIG__') || !html.includes('window.__OK_ASSETS__=') || !html.includes('<style>') || /(?:src|href)=["']\\/(?:app\\.mjs|style\\.css|assets\\/)/.test(html)) throw new Error('Generated page is not self-contained.');
