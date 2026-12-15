@@ -23,6 +23,14 @@ Open `http://localhost:3051`. `npm run build` also generates `public/index.html`
 
 The included independent sample bank is small and visibly labeled. Production can synchronize the current reference day's publicly exposed prompts and prepared answer tiers; these snapshots and production player records are **not** distributed with this repository. No player answers are sent to the reference service. If the reference is unavailable for a new day, a labeled sample bank keeps the game playable. This dependency can be disabled with `REFERENCE_SYNC=false`.
 
+## Build the standalone HTML with GitHub Actions
+
+The **Build standalone HTML** workflow runs automatically on every push to `main` and every pull request targeting `main`. It installs the locked dependencies, runs `npm test`, runs `npm run build`, verifies that the generated page has no separate frontend file references, and uploads `public/index.html` as the `openkrillion-index-html` artifact for 30 days.
+
+To build on demand, open the repository's **Actions** tab, select **Build standalone HTML**, choose **Run workflow**, and run it against the branch you want. Open the completed run and download the `openkrillion-index-html` artifact. The ZIP contains the compiled `index.html`.
+
+For a local build, run `npm ci` followed by `npm run build`; the compiled file is written to `public/index.html`. The HTML bundles the frontend only. Live daily scoring and saved runs still require the Cloudflare Worker backend.
+
 ## Architecture
 
 ```text
