@@ -49,6 +49,7 @@ html = html.replace(/\/assets\/([A-Za-z0-9._-]+)/g, (match, name) => assetMap[na
 const runtimeMatch = html.match(/<script id="runtime-config" type="application\/json">([\s\S]*?)<\/script>/);
 if (!runtimeMatch) throw new Error('Generated page is missing runtime configuration.');
 try { JSON.parse(runtimeMatch[1]); } catch { throw new Error('Generated page has invalid runtime configuration JSON.'); }
-if (html.includes('__OPENKRILLION_RUNTIME_CONFIG__') || !html.includes('window.__OK_ASSETS__=') || !html.includes('<style>') || /(?:src|href)=["']\\/(?:app\\.mjs|style\\.css|assets\\/)/.test(html)) throw new Error('Generated page is not self-contained.');
+const externalAssets = ['src="/app.mjs"', 'href="/style.css"', 'src="/assets/', 'href="/assets/'].some(reference => html.includes(reference));
+if (html.includes('__OPENKRILLION_RUNTIME_CONFIG__') || externalAssets || !html.includes('window.__OK_ASSETS__=') || !html.includes('<style>')) throw new Error('Generated page is not self-contained.');
 await writeFile('public/index.html', html);
 console.log(`Generated public/index.html (${Buffer.byteLength(html)} bytes, ${Object.keys(assetMap).length} embedded assets).`);
