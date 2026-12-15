@@ -1,27 +1,72 @@
 name: Build standalone HTML
+
 on:
   push:
     branches: [main]
-  workflow_dispatch:
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: standalone-html-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: Test and compile index.html
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - uses: actions/upload-artifact@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Compile the site and standalone HTML
+        run: npm run build
+
+      - name: Validate generated file
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s public/index.html
+          if grep -Eq 'src="/(app|ocean|presentation|rules|seascape|sound)\.mjs|href="/(style\.css|assets/)' public/index.html; then
+            echo "The generated page still references separate frontend files."
+            exit 1
+          fi
+          echo "Generated public/index.html: $(wc -c < public/index.html) bytes"
+
+      - name: Upload compiled index.html
+        uses: actions/upload-artifact@v4
         with:
           name: openkrillion-index-html
           path: public/index.html
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+
+      - name: Add build details to run summary
+        shell: bash
+        run: |
+          {
+            echo "## Standalone HTML ready"
+            echo ""
+            echo "- **File:** `public/index.html`"
+            echo "- **Commit:** `${GITHUB_SHA}`"
+            echo "- **Size:** $(wc -c < public/index.html) bytes"
+            echo "- **Artifact:** `openkrillion-index-html` (available for 30 days)"
+            echo ""
+            echo "Download the artifact from this workflow run to get the compiled HTML."
+          } >> "$GITHUB_STEP_SUMMARY"
