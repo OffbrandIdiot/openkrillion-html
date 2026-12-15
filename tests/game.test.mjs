@@ -112,3 +112,25 @@ test('SSR SEO exposes an expandable guide, correct canonical and no crawler-spec
 test('public docs GET and HEAD are readable UTF-8 and not SPA HTML',async()=>{
   const s=service();for(const path of Object.keys(documents()))for(const method of ['GET','HEAD']){const r=await worker.fetch(new Request('http://localhost:3051'+path,{method}),s.env,{});assert.equal(r.status,200);assert.match(r.headers.get('Content-Type'),/text\/plain; charset=utf-8/);const body=await r.text();if(method==='HEAD')assert.equal(body,'');else{assert.ok(body.startsWith('# OpenKrillion'));assert.ok(!body.includes('<!doctype html>'));}}s.env.DB.close();
 });
+
+test('when live sync fails, today serves the newest cached real dive with stale metadata',async()=>{
+  const s=service();s.env.REFERENCE_SYNC='true';
+  const date=etDate(),sourceDate=new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+  const cached={...structuredClone(DEMO),date:sourceDate,dayNumber:152,sample:false,sourceDate,estimatedScores:true};
+  await s.env.DB.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)').bind(sourceDate,cached.dayNumber,'cached real dive',JSON.stringify(cached)).run();
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{throw new Error('offline test');};
+  try{
+    const response=await s.call('/api/today');
+    assert.equal(response.status,200);
+    assert.equal(response.body.date,date);
+    assert.equal(response.body.dayNumber,152);
+    assert.equal(response.body.sourceDate,sourceDate);
+    assert.equal(response.body.stale,true);
+    assert.equal(response.body.sample,false);
+    assert.equal(response.body.prompts.length,7);
+  }finally{
+    globalThis.fetch=originalFetch;
+    s.env.DB.close();
+  }
+});
