@@ -297,7 +297,9 @@ export default {
         if (!page.ok) return headers(new Response(request.method === 'HEAD' ? null : homePage(lang, env), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } }));
         if (request.method === 'HEAD') return headers(new Response(null, { status: page.status, headers: page.headers }));
         const runtime = JSON.stringify({ plausible: SITE.analytics.plausible, ga4: env.GA4_ID || '', clarity: env.CLARITY_ID || '', origin: SITE.origin, local: env.LOCAL_DEVELOPMENT === 'true', lang });
-        const html = (await page.text()).replace('<html lang="en">', '<html lang="' + lang + '">').replace('__OPENKRILLION_RUNTIME_CONFIG__', runtime);
+        const html = (await page.text())
+          .replace('<html lang="en">', '<html lang="' + lang + '">')
+          .replace(/(<script id="runtime-config" type="application\\/json">)[\\s\\S]*?(<\\/script>)/, (_, open, close) => open + runtime + close);
         return headers(new Response(html, { status: page.status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } }));
       }
       if (['/privacy','/about'].includes(url.pathname)) return headers(new Response(request.method==='HEAD'?null:infoPage(url.pathname),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300'}}));
