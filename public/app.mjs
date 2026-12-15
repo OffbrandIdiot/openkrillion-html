@@ -24,6 +24,7 @@ if(analyticsAllowed){
   if(runtime.clarity){window.clarity=window.clarity||function(){(window.clarity.q=window.clarity.q||[]).push(arguments)};loadScript('https://www.clarity.ms/tag/'+encodeURIComponent(runtime.clarity));}
 }
 async function api(path,data){
+  if(location.protocol==='file:')throw new Error('This single HTML file is the frontend only. Open https://openkrillion.com to play; daily prompts, scoring and saved dives require the Worker backend.');
   const response=await fetch('/api/'+path,{credentials:'same-origin',cache:'no-store',...(data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),signal:AbortSignal.timeout(15000)});
   const body=await response.json();if(!response.ok)throw new Error(body.error||'The signal is lost. Please retry.');return body;
 }
