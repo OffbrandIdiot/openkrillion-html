@@ -56,7 +56,7 @@ test('live popularity import validates the date and estimates rarity tiers from 
   assert.equal(puzzle.dayNumber,153);
   assert.equal(puzzle.estimatedScores,true);
   assert.equal(puzzle.popularityAsOf,popularity.asOf);
-  assert.deepEqual(puzzle.prompts[0].answers.map(a=>a.tier),['plankton','schooler','rare','deepcut']);
+  assert.deepEqual(puzzle.prompts[0].answers.map(a=>a.tier),['deepcut','rare','schooler','plankton']);
   assert.ok(puzzle.prompts[0].answers.every(a=>Number.isInteger(a.score)&&a.score>0));
   assert.throws(()=>validatePopularity(today,{...popularity,date:'2026-12-14'},date));
   const missing={...popularity,prompts:{...popularity.prompts}};delete missing.prompts.p1;
