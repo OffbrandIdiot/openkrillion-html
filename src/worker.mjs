@@ -21,32 +21,156 @@ export function validateReference(today, reveal, date) {
     return { id: p.id, text: p.text, answers: source.answers.filter(a => typeof a.answer === 'string' && TIERS[a.tier]).map(a => ({ answer: a.answer, tier: a.tier, ...(a.quip ? { quip: a.quip } : {}), ...(Array.isArray(a.aliases) ? { aliases: a.aliases.filter(x => typeof x === 'string') } : {}) })) };
   }) };
 }
+export function validatePopularity(today, popularity, date) {
+  if (today?.date !== date || popularity?.date !== date ||
+      !Array.isArray(today.prompts) || today.prompts.length !== 7 ||
+      !popularity.prompts || typeof popularity.prompts !== 'object') {
+    throw new Error('Live prompt or popularity date mismatch');
+  }
+  const seen = new Set();
+  const prompts = today.prompts.map(prompt => {
+    if (typeof prompt?.id !== 'string' || !prompt.id ||
+        typeof prompt.text !== 'string' || !prompt.text.trim() || seen.has(prompt.id)) {
+      throw new Error('Live prompt metadata is invalid');
+    }
+    seen.add(prompt.id);
+    const counts = popularity.prompts[prompt.id];
+    if (!counts || typeof counts !== 'object' || Array.isArray(counts)) {
+      throw new Error(`Missing popularity data for prompt ${prompt.id}`);
+    }
+    const entries = Object.entries(counts).filter(([answer, count]) =>
+      typeof answer === 'string' && answer.trim() && Number.isSafeInteger(count) && count > 0);
+    const total = entries.reduce((sum, [, count]) => sum + count, 0);
+    if (!total) throw new Error(`No live answers for prompt ${prompt.id}`);
+    const answers = entries.map(([answer, count]) => {
+      const share = count / total;
+      // The public feed exposes player picks, not the publisher's retired point tiers.
+      // These conservative thresholds are estimates based on each prompt's submission share.
+      const tier = share >= 0.03 ? 'plankton'
+        : share >= 0.005 ? 'schooler'
+        : share >= 0.0005 ? 'rare'
+        : 'deepcut';
+      return { answer: answer.trim(), tier, score: TIERS[tier].score, count };
+    }).sort((a, b) => b.score - a.score || a.answer.localeCompare(b.answer));
+    return { id: prompt.id, text: prompt.text, answers };
+  });
+  return {
+    date,
+    sourceDate: date,
+    dayNumber: today.dayNumber,
+    source: 'Live Krillion prompts + player-popularity snapshot; estimated rarity tiers',
+    estimatedScores: true,
+    popularityAsOf: typeof popularity.asOf === 'string' ? popularity.asOf : null,
+    prompts,
+  };
+}
 export async function syncPuzzle(env, date = etDate()) {
-  const [t, r] = await Promise.all([
-    fetch('https://krillion.io/api/today', { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'OpenKrillion/1.0 (+https://openkrillion.com/about)' } }),
-    fetch(`https://krillion.io/api/reveal?date=${date}`, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'OpenKrillion/1.0 (+https://openkrillion.com/about)' } }),
-  ]);
-  if (!t.ok || !r.ok) throw new Error('Reference service unavailable');
-  const puzzle = validateReference(await t.json(), await r.json(), date);
+  const headers = {
+    'User-Agent': 'OpenKrillion/1.0 (+https://openkrillion.com/about)',
+    'Accept': 'application/json',
+  };
+  const todayResponse = await fetch('https://krillion.io/api/today', {
+    signal: AbortSignal.timeout(12000), headers,
+  });
+  if (!todayResponse.ok) throw new Error(`Live prompts unavailable (HTTP ${todayResponse.status})`);
+  const today = await todayResponse.json();
+  if (today?.date !== date) throw new Error(`Live dive is ${today?.date || 'not available'}; expected ${date}`);
+  const popularityResponse = await fetch(
+    `https://krillion.io/api/answer-popularity?date=${encodeURIComponent(date)}`,
+    { signal: AbortSignal.timeout(12000), headers },
+  );
+  if (!popularityResponse.ok) throw new Error(`Live answer popularity unavailable (HTTP ${popularityResponse.status})`);
+  const popularity = await popularityResponse.json();
+  const puzzle = {
+    ...validatePopularity(today, popularity, date),
+    syncedAt: new Date().toISOString(),
+  };
   await env.DB.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?) ON CONFLICT(date) DO UPDATE SET day_number=excluded.day_number, source=excluded.source, content=excluded.content, updated_at=CURRENT_TIMESTAMP').bind(date, puzzle.dayNumber, puzzle.source, JSON.stringify(puzzle)).run();
   if (env.BUCKET) await env.BUCKET.put(`puzzles/${date}.json`, JSON.stringify(puzzle), { httpMetadata: { contentType: 'application/json' } });
   cache.set(date, puzzle);
   return puzzle;
 }
+const syncAttemptAt = new Map();
 async function puzzleFor(env, date) {
-  if (cache.has(date)) return cache.get(date);
-  const row = await env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
-  if (row) { const p = JSON.parse(row.content); cache.set(date, p); return p; }
-  if (env.REFERENCE_SYNC === 'true' && date === etDate()) {
-    try { return await syncPuzzle(env, date); } catch (e) { console.warn('Puzzle synchronization failed:', e.message); }
+  let current = cache.get(date) || null;
+  if (!current) {
+    const row = await env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
+    if (row) {
+      current = JSON.parse(row.content);
+      cache.set(date, current);
+    }
   }
+
+  const syncEnabled = env.REFERENCE_SYNC === 'true' && date === etDate();
+  if (!syncEnabled) {
+    if (current) return current;
+    return { ...DEMO, date, dayNumber: Math.floor((Date.parse(date) - Date.parse('2026-07-16')) / 86400000) + 1, sample: true };
+  }
+
+  const age = current?.syncedAt ? Date.now() - Date.parse(current.syncedAt) : Infinity;
+  const fresh = current && !current.sample && !current.stale &&
+    (current.sourceDate || current.date) === date && age < 5 * 60 * 1000;
+  if (fresh) return current;
+
+  const lastAttempt = syncAttemptAt.get(date) || 0;
+  if (Date.now() - lastAttempt >= 60 * 1000) {
+    syncAttemptAt.set(date, Date.now());
+    try { return await syncPuzzle(env, date); }
+    catch (e) { console.warn('Puzzle synchronization failed:', e.message); }
+  }
+
+  if (current && !current.sample) {
+    const stale = {
+      ...current,
+      date,
+      sourceDate: current.sourceDate || current.date || date,
+      stale: true,
+      staleReason: 'refresh-unavailable',
+    };
+    cache.set(date, stale);
+    return stale;
+  }
+
+  const previousRows = await env.DB.prepare(
+    'SELECT date,content FROM puzzles WHERE date < ? ORDER BY date DESC LIMIT 30',
+  ).bind(date).all();
+  const previous = (previousRows.results || []).map(row => {
+    try { return { date: row.date, puzzle: JSON.parse(row.content) }; }
+    catch { return null; }
+  }).find(row => row && !row.puzzle.sample && Array.isArray(row.puzzle.prompts) && row.puzzle.prompts.length === 7);
+  if (previous) {
+    const stale = {
+      ...previous.puzzle,
+      date,
+      sourceDate: previous.date,
+      source: `Cached Dive #${previous.puzzle.dayNumber} from ${previous.date}`,
+      stale: true,
+      staleReason: 'older-dive',
+    };
+    cache.set(date, stale);
+    return stale;
+  }
+
+  if (current) return current;
   return { ...DEMO, date, dayNumber: Math.floor((Date.parse(date) - Date.parse('2026-07-16')) / 86400000) + 1, sample: true };
 }
 async function saveSample(env, puzzle) {
   if (puzzle.sample) await env.DB.prepare('INSERT OR IGNORE INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)').bind(puzzle.date, puzzle.dayNumber, puzzle.source, JSON.stringify(puzzle)).run();
 }
 function promptDTO(puzzle) {
-  return { date: puzzle.date, dayNumber: puzzle.dayNumber, sample: !!puzzle.sample, source: puzzle.source, resetsAt: resetAt(puzzle.date), prompts: puzzle.prompts.map(({ id, text }) => ({ id, text })) };
+  return {
+    date: puzzle.date,
+    dayNumber: puzzle.dayNumber,
+    sample: !!puzzle.sample,
+    stale: !!puzzle.stale,
+    sourceDate: puzzle.sourceDate || puzzle.date,
+    staleReason: puzzle.staleReason || null,
+    estimatedScores: !!puzzle.estimatedScores,
+    popularityAsOf: puzzle.popularityAsOf || null,
+    source: puzzle.source,
+    resetsAt: resetAt(puzzle.date),
+    prompts: puzzle.prompts.map(({ id, text }) => ({ id, text })),
+  };
 }
 async function state(env, run) {
   const results = (await env.DB.prepare('SELECT round,raw_answer AS rawAnswer,answer,tier,score FROM answers WHERE run_id=? ORDER BY round').bind(run.id).all()).results;
